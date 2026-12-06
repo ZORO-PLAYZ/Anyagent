@@ -1,0 +1,54 @@
+import { sendJson, sendError, methodNotAllowed } from '../lib/http.js';
+import { HttpError } from '../lib/errors.js';
+
+export default function handler(req, res) {
+  if (req.method && req.method !== 'GET' && req.method !== 'HEAD') {
+    return methodNotAllowed(res, ['GET', 'HEAD']);
+  }
+  try {
+    const serverKey =
+      process.env.LLM_API_KEY ||
+      (!process.env.LLM_BASE_URL ? process.env.OPENAI_API_KEY : '');
+    const sharedKeyBaseUrl = serverKey
+      ? normalizeBase(
+          process.env.LLM_API_KEY
+            ? process.env.LLM_BASE_URL || 'https://api.openai.com/v1'
+            : 'https://api.openai.com/v1'
+        )
+      : '';
+    sendJson(res, 200, {
+      version: '1.0.0',
+      googleClientId: String(process.env.GOOGLE_CLIENT_ID || '').trim(),
+      hasServerKey: Boolean(serverKey),
+      serverKeyModels: serverKey ? parseList(process.env.SERVER_KEY_MODELS) : [],
+      sharedKeyBaseUrl,
+      adminUsers: parseList(process.env.ADMIN_USERS).map((name) => name.toLowerCase()),
+      userSettingsLocked: Boolean(serverKey) && process.env.ALLOW_USER_SETTINGS !== '1',
+      proxyEnabled: process.env.PROXY_ENABLED !== '0',
+      proxyAllowsHttp: process.env.PROXY_ALLOW_HTTP === '1',
+      maxSteps: clampSteps(process.env.AGENT_MAX_STEPS),
+      maxProxyBytes: Number(process.env.PROXY_MAX_BYTES) || 524288
+    });
+  } catch (err) {
+    sendError(res, 500, err instanceof HttpError ? err.message : 'Could not load configuration.');
+  }
+}
+
+function parseList(value) {
+  return String(value || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function normalizeBase(value) {
+  return String(value || '')
+    .trim()
+    .replace(/\/+$/, '');
+}
+
+function clampSteps(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return 6;
+  return Math.min(10, Math.max(1, Math.trunc(n)));
+}
